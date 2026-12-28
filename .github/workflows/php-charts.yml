@@ -61,6 +61,11 @@ jobs:
       - name: Install a font
         run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core
 
+      # One test checks that numbers are written the same under a locale with a decimal
+      # comma. The runner has no such locale unless one is made, and the test would skip.
+      - name: Install a locale with a decimal comma
+        run: sudo locale-gen de_DE.UTF-8
+
       - name: Validate composer.json
         run: composer validate --strict
 

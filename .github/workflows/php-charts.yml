@@ -1,0 +1,95 @@
+name: php-charts
+# Pushes run CI on main only. A pull request's branch is tested by its pull_request event.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+# The token the jobs run with can read the repository and nothing else. The actions are
+# pinned to the commit of a release, which Dependabot moves on; a tag can be moved under us.
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Charts (PHP ${{ matrix.php-versions }}${{ matrix.nogd && ', no GD' || '' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        php-versions: ['8.3', '8.4', '8.5', '8.6']
+        include:
+          # ext-gd is only "suggested". Without it the suite must still pass: SVG output
+          # needs no extension, and the raster tests skip.
+          - php-versions: '8.3'
+            nogd: true
+
+    defaults:
+      run:
+        working-directory: php-charts
+
+    steps:
+      - name: Checkout library
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing here pushes, so no token stays in the checkout
+          path: php-charts
+
+      - name: Setup PHP, with composer and extensions
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php-versions }}
+          extensions: ctype, dom, ${{ matrix.nogd && ':gd' || 'gd' }}, json, mbstring, pcre, simplexml, spl
+          # php-cs-fixer and PHPStan are the ones Composer installs, so the checks a push
+          # must pass are made by the tools a developer ran; cs2pr only relays findings.
+          tools: cs2pr:1.8.7
+          # One job measures coverage: the oldest supported PHP, with GD.
+          coverage: ${{ (matrix.php-versions == '8.3' && !matrix.nogd) && 'pcov' || 'none' }}
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      - name: Get composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-php${{ matrix.php-versions }}-composer-${{ hashFiles('php-charts/composer.json') }}
+          restore-keys: ${{ runner.os }}-php${{ matrix.php-versions }}-composer-
+
+      - name: Install Composer dependencies
+        run: composer install --no-progress --prefer-dist --optimize-autoloader
+
+      # php-cs-fixer refuses to run on a PHP newer than the last it names as supported,
+      # which is every new PHP for a while after its release. The option lets it run; it
+      # changes nothing on a version it supports.
+      - name: Validate code syntax using php-cs-fixer
+        run: vendor/bin/php-cs-fixer fix -vvv --dry-run --using-cache=no --allow-unsupported-php-version=yes --format=checkstyle | cs2pr
+
+      - name: Validate test and example syntax using php-cs-fixer
+        run: vendor/bin/php-cs-fixer fix tests examples -vvv --dry-run --using-cache=no --allow-unsupported-php-version=yes --format=checkstyle | cs2pr
+
+      - name: Validate code using phpstan
+        run: vendor/bin/phpstan analyse --error-format=checkstyle | cs2pr
+
+      # phpunit.xml fails the run on any warning, notice or deprecation, so a PHP release
+      # that starts complaining about something the library does fails here.
+      - name: Run Unit Tests
+        if: ${{ !(matrix.php-versions == '8.3' && !matrix.nogd) }}
+        run: composer unittest
+
+      - name: Run Unit Tests with coverage
+        if: ${{ matrix.php-versions == '8.3' && !matrix.nogd }}
+        run: vendor/bin/phpunit --testsuite unit --coverage-clover build/logs/clover.xml
+
+      - name: Enforce coverage
+        if: ${{ matrix.php-versions == '8.3' && !matrix.nogd }}
+        run: php tests/test_tools/coverage-gate.php build/logs/clover.xml
+
+      - name: Draw the example gallery
+        run: php examples/gallery.php build/gallery

@@ -1,0 +1,60 @@
+{
+	"name": "belisoful/php-charts",
+	"type": "library",
+	"description": "Server-side charts for PHP with no runtime dependencies: line, area, bar, scatter, bubble, pie, donut, radar, polar-area, candlestick, OHLC, box plot, histogram, waterfall, heatmap, gauge, funnel, treemap and sparkline charts rendered as script-free SVG (optionally CSS-animated) or as PNG/JPEG/WebP/GIF through GD; linear, logarithmic, time and category axes; stacking, dual axes, annotations, themes and colour-blind-safe palettes; corrections for well-known charting flaws, on by default; array, CSV and row/column data sources; and a strict, resource-limited reader for chart specifications that come from untrusted input.",
+	"keywords": [
+		"chart",
+		"charts",
+		"graph",
+		"plot",
+		"svg",
+		"png",
+		"gd",
+		"line-chart",
+		"bar-chart",
+		"pie-chart",
+		"scatter",
+		"candlestick",
+		"heatmap",
+		"histogram",
+		"treemap",
+		"sparkline",
+		"visualization",
+		"security"
+	],
+	"homepage": "https://github.com/belisoful/php-charts",
+	"license": "BSD-3-Clause",
+	"authors": [
+		{
+			"name": "Brad Anderson",
+			"email": "belisoful@icloud.com",
+			"role": "Developer",
+			"homepage": "https://github.com/belisoful"
+		}
+	],
+	"autoload": {
+		"psr-4": {
+			"Belisoful\\Charts\\": "src"
+		}
+	},
+	"require": {
+		"php": ">=8.3.0"
+	},
+	"suggest": {
+		"ext-gd": "Raster output (PNG, JPEG, WebP, GIF); SVG output needs no extension.",
+		"ext-mbstring": "Faster text cleaning and measuring; without it pcre does the same work with the same results."
+	},
+	"require-dev": {
+		"phpunit/phpunit": "^12",
+		"friendsofphp/php-cs-fixer": "^3.94",
+		"phpstan/phpstan": "^2.1"
+	},
+	"config": {
+		"platform": {
+			"php": "8.3.0"
+		}
+	},
+	"scripts": {
+		"unittest": "vendor/bin/phpunit --testsuite unit"
+	}
+}

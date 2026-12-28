@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" bootstrap="./tests/test_tools/phpunit_bootstrap.php" colors="true" stopOnFailure="false" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/12.0/phpunit.xsd" cacheDirectory=".phpunit.cache" failOnWarning="true" failOnNotice="true" failOnDeprecation="true" failOnPhpunitDeprecation="false" displayDetailsOnTestsThatTriggerWarnings="true" displayDetailsOnTestsThatTriggerNotices="true" displayDetailsOnTestsThatTriggerDeprecations="true">
+  <source>
+	<include>
+	  <directory suffix=".php">./src</directory>
+	</include>
+  </source>
+  <testsuites>
+	<testsuite name="unit">
+	  <directory suffix="Test.php">./tests/unit</directory>
+	</testsuite>
+  </testsuites>
+  <php>
+	<ini name="error_reporting" value="-1"/>
+	<const name="PHP_CHARTS_TEST_RUN" value="true"/>
+  </php>
+</phpunit>

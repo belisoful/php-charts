@@ -1,0 +1,7 @@
+parameters:
+    phpVersion: 80300 # PHP 8.3, the oldest supported
+    level: 6
+    bootstrapFiles:
+        - tests/test_tools/phpstan-bootstrap.php
+    paths:
+        - src

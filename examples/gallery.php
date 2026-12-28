@@ -9,7 +9,7 @@
  *
  * @author Brad Anderson <belisoful@icloud.com>
  * @link https://github.com/belisoful/php-charts
- * @license https://github.com/belisoful/php-charts/blob/master/LICENSE
+ * @license https://github.com/belisoful/php-charts/blob/main/LICENSE
  */
 
 use Belisoful\Charts\Annotation;

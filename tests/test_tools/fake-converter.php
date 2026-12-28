@@ -11,7 +11,7 @@
  *
  * @author Brad Anderson <belisoful@icloud.com>
  * @link https://github.com/belisoful/php-charts
- * @license https://github.com/belisoful/php-charts/blob/master/LICENSE
+ * @license https://github.com/belisoful/php-charts/blob/main/LICENSE
  */
 $mode = $argv[1] ?? 'ok';
 $width = max(1, min(4096, (int) ($argv[3] ?? 1)));

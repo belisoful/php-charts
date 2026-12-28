@@ -16,7 +16,9 @@ use Belisoful\Charts\Exception\InvalidDataException;
 use Belisoful\Charts\Exception\LimitExceededException;
 use Belisoful\Charts\Exception\RenderException;
 use Belisoful\Charts\Render\Canvas;
-use Belisoful\Charts\Render\GdCanvas;
+use Belisoful\Charts\Raster\RasterJob;
+use Belisoful\Charts\Raster\Rasterizer;
+use Belisoful\Charts\Raster\Rasterizers;
 use Belisoful\Charts\Render\Renderer;
 use Belisoful\Charts\Render\SvgCanvas;
 use Belisoful\Charts\Spec\SpecReader;
@@ -986,48 +988,91 @@ final class Chart implements \JsonSerializable
 	 */
 	public function toSvg(bool $xmlDeclaration = false): string
 	{
-		$canvas = new SvgCanvas($this->width, $this->height, $this->limits, $this->idPrefix, $this->animation, $this->tooltips && $this->pointCount() <= 2000);
-		$this->render($canvas);
-		$title = $this->title !== '' ? $this->title : $this->description;
-		return $canvas->finish($title, $this->title !== '' ? $this->description : '', $this->theme->fontFamily, $xmlDeclaration, $this->responsive);
+		return $this->svg($this->animation, $this->tooltips && $this->pointCount() <= 2000, $xmlDeclaration, $this->responsive);
 	}
 
 	/**
 	 * Draws the chart in any format.
+	 *
+	 * A raster format is drawn by a {@see Rasterizer}: the one passed, or else
+	 * the first in {@see Rasterizers} that can write the format in this
+	 * process, which out of the box is the GD extension and then Imagick.
+	 *
 	 * @param ImageFormat $format the format
-	 * @param null|string $fontFile for a raster format, the path of a TrueType or OpenType font to draw text with; null uses GD's built-in fonts, which cover ASCII only. Never pass a path that came from a request.
-	 * @param int $quality the quality of a JPEG or WebP image, from 1 to 100
+	 * @param null|string $fontFile for a raster format, the path of a TrueType or OpenType font to draw text with; null leaves the choice to the rasterizer, which looks for a font the operating system installed. Never pass a path that came from a request.
+	 * @param int $quality the quality of a JPEG, WebP or AVIF image, from 1 to 100
 	 * @param int $scale for a raster format, how many pixels each unit of the chart's size becomes, from 1 to 4, for high-density displays
+	 * @param null|Rasterizer $rasterizer for a raster format, what draws it; null chooses from {@see Rasterizers}
 	 * @throws InvalidDataException if the data does not fit the chart's type
 	 * @throws LimitExceededException if the chart or the image is over the limits
-	 * @throws RenderException if the format needs an extension that is not loaded
+	 * @throws RenderException if nothing here can write the format, or the rasterizer fails or returns something that is not an image of that format
 	 * @return string the document or the encoded image
 	 */
-	public function toImage(ImageFormat $format = ImageFormat::Png, ?string $fontFile = null, int $quality = 90, int $scale = 1): string
+	public function toImage(ImageFormat $format = ImageFormat::Png, ?string $fontFile = null, int $quality = 90, int $scale = 1, ?Rasterizer $rasterizer = null): string
 	{
 		if ($format === ImageFormat::Svg) {
 			return $this->toSvg(true);
 		}
 		// The arguments are checked before the environment, so a bad call fails the
-		// same way whether or not this PHP has GD.
+		// same way whether or not this PHP has an extension to draw with.
 		$scale = Number::int($scale, 1, 4, 'An image scale');
-		if (!$format->isSupported()) {
-			throw new RenderException('This PHP cannot write the ' . $format->value . ' format; it needs the GD extension built with support for it.');
+		$rasterizer ??= Rasterizers::choose($format);
+		if (!$rasterizer->supports($format)) {
+			throw new RenderException('The rasterizer cannot write the ' . $format->value . ' format in this PHP.');
 		}
-		$canvas = new GdCanvas($this->width * $scale, $this->height * $scale, $this->limits->with(maxWidth: $this->limits->maxWidth * $scale, maxHeight: $this->limits->maxHeight * $scale), $fontFile, 2, $scale);
-		$this->render($canvas);
-		return $canvas->finish($format, $quality);
+		$limits = $this->limits->with(maxWidth: $this->limits->maxWidth * $scale, maxHeight: $this->limits->maxHeight * $scale);
+		$limits->check('maxRasterPixels', $this->width * $scale * $this->height * $scale);
+		$bytes = $rasterizer->rasterize(new RasterJob(
+			$this->width,
+			$this->height,
+			$scale,
+			$format,
+			max(1, min(100, $quality)),
+			$limits,
+			$fontFile,
+			$this->render(...),
+			fn (): string => $this->svg(null, false, true, false, $scale),
+		));
+		// Whatever drew it, the caller gets an image of the format it asked for
+		// and of a bounded size, or an exception.
+		$this->limits->check('maxOutputBytes', strlen($bytes));
+		if (!$format->matches($bytes)) {
+			throw new RenderException('The rasterizer did not return an image in the ' . $format->value . ' format.');
+		}
+		return $bytes;
 	}
 
 	/**
 	 * Draws the chart as a `data:` URI, to use as the source of an image.
 	 * @param ImageFormat $format the format
 	 * @param null|string $fontFile for a raster format, the path of a font file; see {@see toImage()}
+	 * @param int $quality the quality of a JPEG, WebP or AVIF image, from 1 to 100
+	 * @param int $scale for a raster format, how many pixels each unit of the chart's size becomes, from 1 to 4
+	 * @param null|Rasterizer $rasterizer for a raster format, what draws it; null chooses from {@see Rasterizers}
+	 * @throws InvalidDataException if the data does not fit the chart's type
+	 * @throws LimitExceededException if the chart or the image is over the limits
+	 * @throws RenderException if the format cannot be written here
 	 * @return string the URI
 	 */
-	public function toDataUri(ImageFormat $format = ImageFormat::Svg, ?string $fontFile = null): string
+	public function toDataUri(ImageFormat $format = ImageFormat::Svg, ?string $fontFile = null, int $quality = 90, int $scale = 1, ?Rasterizer $rasterizer = null): string
 	{
-		return 'data:' . $format->mimeType() . ';base64,' . base64_encode($this->toImage($format, $fontFile));
+		return 'data:' . $format->mimeType() . ';base64,' . base64_encode($this->toImage($format, $fontFile, $quality, $scale, $rasterizer));
+	}
+
+	/**
+	 * @param null|Animation $animation the entrance animation, or null for a still document
+	 * @param bool $tooltips whether marks carry their values as tooltips
+	 * @param bool $xmlDeclaration whether the document starts with an XML declaration
+	 * @param bool $responsive whether the document scales to its container
+	 * @param int $scale how many times the chart's own size the document says it is
+	 * @return string the SVG document
+	 */
+	private function svg(?Animation $animation, bool $tooltips, bool $xmlDeclaration, bool $responsive, int $scale = 1): string
+	{
+		$canvas = new SvgCanvas($this->width, $this->height, $this->limits, $this->idPrefix, $animation, $tooltips);
+		$this->render($canvas);
+		$title = $this->title !== '' ? $this->title : $this->description;
+		return $canvas->finish($title, $this->title !== '' ? $this->description : '', $this->theme->fontFamily, $xmlDeclaration, $responsive, $scale);
 	}
 
 	/**

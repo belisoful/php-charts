@@ -215,17 +215,18 @@ final class SvgCanvas implements Canvas
 	 * @param string $fontFamily a font stack {@see \Belisoful\Charts\Style\Theme::fontFamily()} has checked
 	 * @param bool $xmlDeclaration whether the document starts with an XML declaration, as a stand-alone file does
 	 * @param bool $responsive whether the document scales to its container instead of stating a fixed size
+	 * @param int $scale how many times the chart's own size the document says it is, for a converter that draws it as pixels
 	 * @throws LimitExceededException if the document is longer than the limits allow
 	 * @return string the SVG document
 	 */
-	public function finish(string $title, string $description, string $fontFamily, bool $xmlDeclaration = false, bool $responsive = false): string
+	public function finish(string $title, string $description, string $fontFamily, bool $xmlDeclaration = false, bool $responsive = false, int $scale = 1): string
 	{
 		while ($this->depth > 0) {
 			$this->endGroup();
 		}
 		$head = $xmlDeclaration ? "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" : '';
 		$head .= '<svg xmlns="http://www.w3.org/2000/svg" '
-			. ($responsive ? 'width="100%" preserveAspectRatio="xMidYMid meet"' : 'width="' . $this->n($this->width) . '" height="' . $this->n($this->height) . '"')
+			. ($responsive ? 'width="100%" preserveAspectRatio="xMidYMid meet"' : 'width="' . $this->n($this->width * $scale) . '" height="' . $this->n($this->height * $scale) . '"')
 			. ' viewBox="0 0 ' . $this->n($this->width) . ' ' . $this->n($this->height) . '" role="img" font-family="' . Text::escape($fontFamily) . '"';
 		$labels = [];
 		$body = '';
@@ -328,11 +329,11 @@ final class SvgCanvas implements Canvas
 		if (!is_finite($value)) {
 			throw new RenderException('A coordinate is not a finite number.');
 		}
-		$value = round(max(-1.0e6, min(1.0e6, $value)), 2);
-		if ($value === floor($value)) {
-			return (string) (int) $value;
-		}
-		return rtrim(sprintf('%.2F', $value), '0');
+		// Formatted, not rounded and then formatted: round() settles a value that lies
+		// between two hundredths differently from one PHP version to the next, and
+		// the same chart should be the same document on all of them.
+		$text = rtrim(rtrim(sprintf('%.2F', max(-1.0e6, min(1.0e6, $value))), '0'), '.');
+		return $text === '-0' ? '0' : $text;
 	}
 
 	/**

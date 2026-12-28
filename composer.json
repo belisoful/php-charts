@@ -1,7 +1,7 @@
 {
 	"name": "belisoful/php-charts",
 	"type": "library",
-	"description": "Server-side charts for PHP with no runtime dependencies: line, area, bar, scatter, bubble, pie, donut, radar, polar-area, candlestick, OHLC, box plot, histogram, waterfall, heatmap, gauge, funnel, treemap and sparkline charts rendered as script-free SVG (optionally CSS-animated) or as PNG/JPEG/WebP/GIF through GD; linear, logarithmic, time and category axes; stacking, dual axes, annotations, themes and colour-blind-safe palettes; corrections for well-known charting flaws, on by default; array, CSV and row/column data sources; and a strict, resource-limited reader for chart specifications that come from untrusted input.",
+	"description": "Server-side charts for PHP with no runtime dependencies: line, area, bar, scatter, bubble, pie, donut, radar, polar-area, candlestick, OHLC, box plot, histogram, waterfall, heatmap, gauge, funnel, treemap and sparkline charts rendered as script-free SVG (optionally CSS-animated) or as PNG/JPEG/WebP/GIF/AVIF through GD, ImageMagick or a rasterizer of your own; linear, logarithmic, time and category axes; stacking, dual axes, annotations, themes and colour-blind-safe palettes; corrections for well-known charting flaws, on by default; array, CSV and row/column data sources; and a strict, resource-limited reader for chart specifications that come from untrusted input.",
 	"keywords": [
 		"chart",
 		"charts",
@@ -10,6 +10,8 @@
 		"svg",
 		"png",
 		"gd",
+		"imagick",
+		"imagemagick",
 		"line-chart",
 		"bar-chart",
 		"pie-chart",
@@ -41,7 +43,8 @@
 		"php": ">=8.3.0"
 	},
 	"suggest": {
-		"ext-gd": "Raster output (PNG, JPEG, WebP, GIF); SVG output needs no extension.",
+		"ext-gd": "Raster output (PNG, JPEG, WebP, GIF, AVIF); SVG output needs no extension.",
+		"ext-imagick": "Raster output through ImageMagick, instead of or as well as GD.",
 		"ext-mbstring": "Faster text cleaning and measuring; without it pcre does the same work with the same results."
 	},
 	"require-dev": {

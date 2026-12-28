@@ -14,6 +14,7 @@ use Belisoful\Charts\Exception\LimitExceededException;
 use Belisoful\Charts\Exception\RenderException;
 use Belisoful\Charts\ImageFormat;
 use Belisoful\Charts\Limits;
+use Belisoful\Charts\Raster\FontFile;
 use Belisoful\Charts\Style\Color;
 use Belisoful\Charts\Text\Text;
 
@@ -51,7 +52,8 @@ final class GdCanvas implements Canvas
 	 * @param null|string $fontFile the path of a TrueType or OpenType font to draw text with; null uses GD's built-in bitmap fonts, which cover ASCII only
 	 * @param int $supersample how many times larger than the image the working canvas is along each side, from 1 to 4; lowered when the limits require it
 	 * @param int $zoom how many image pixels one unit of the chart's coordinates is, for high-density output
-	 * @throws RenderException if GD is not loaded, the font cannot be read, or GD refuses the canvas
+	 * @param null|string $boldFontFile the path of the font to draw bold text with; null draws it with the regular font
+	 * @throws RenderException if GD is not loaded, a font cannot be read, or GD refuses the canvas
 	 * @throws LimitExceededException if the image is larger than the limits allow
 	 */
 	public function __construct(
@@ -61,6 +63,7 @@ final class GdCanvas implements Canvas
 		private ?string $fontFile = null,
 		int $supersample = 2,
 		private int $zoom = 1,
+		private ?string $boldFontFile = null,
 	) {
 		if (!function_exists('imagecreatetruecolor')) {
 			throw new RenderException('Raster output needs the GD extension.');
@@ -75,9 +78,8 @@ final class GdCanvas implements Canvas
 			if (!function_exists('imagettftext')) {
 				throw new RenderException('Drawing text with a font file needs GD built with FreeType.');
 			}
-			if (preg_match('/\.(ttf|otf|ttc)$/iD', $fontFile) !== 1 || str_contains($fontFile, "\0") || !is_file($fontFile) || !is_readable($fontFile)) {
-				throw new RenderException('The font file is not a readable .ttf, .otf or .ttc file.');
-			}
+			$this->fontFile = FontFile::check($fontFile);
+			$this->boldFontFile = $boldFontFile === null ? null : FontFile::check($boldFontFile);
 		}
 		$this->zoom = max(1, min(8, $zoom));
 		$this->scale = max(1, min(4, $supersample));
@@ -194,7 +196,7 @@ final class GdCanvas implements Canvas
 	public function textWidth(string $text, TextStyle $style): float
 	{
 		if ($this->fontFile !== null) {
-			$box = imagettfbbox($style->size * $this->zoom * 0.75, 0, $this->fontFile, $text);
+			$box = imagettfbbox($style->size * $this->zoom * 0.75, 0, $this->font($style), $text);
 			if ($box !== false) {
 				return abs($box[2] - $box[0]) / $this->zoom;
 			}
@@ -249,8 +251,8 @@ final class GdCanvas implements Canvas
 	 */
 	public function finish(ImageFormat $format, int $quality = 90): string
 	{
-		if ($format === ImageFormat::Svg || !$format->isSupported()) {
-			throw new RenderException('This PHP cannot write the ' . $format->value . ' format.');
+		if (!self::writes($format)) {
+			throw new RenderException('The GD extension in this PHP cannot write the ' . $format->value . ' format.');
 		}
 		$final = self::create($this->width, $this->height);
 		if ($format === ImageFormat::Jpeg) {
@@ -271,6 +273,7 @@ final class GdCanvas implements Canvas
 				ImageFormat::Png => imagepng($final, null, 6),
 				ImageFormat::Jpeg => imagejpeg($final, null, $quality),
 				ImageFormat::Webp => imagewebp($final, null, $quality),
+				ImageFormat::Avif => imageavif($final, null, $quality),
 				default => imagegif($final),
 			};
 		} finally {
@@ -280,6 +283,32 @@ final class GdCanvas implements Canvas
 			throw new RenderException('GD could not encode the image.');
 		}
 		return $bytes;
+	}
+
+	/**
+	 * @param ImageFormat $format a format
+	 * @return bool whether the GD in this PHP can encode the format
+	 */
+	public static function writes(ImageFormat $format): bool
+	{
+		[$function, $type] = match ($format) {
+			ImageFormat::Png => ['imagepng', IMG_PNG],
+			ImageFormat::Jpeg => ['imagejpeg', IMG_JPG],
+			ImageFormat::Webp => ['imagewebp', IMG_WEBP],
+			ImageFormat::Gif => ['imagegif', IMG_GIF],
+			ImageFormat::Avif => ['imageavif', IMG_AVIF],
+			ImageFormat::Svg => ['', 0],
+		};
+		return $function !== '' && function_exists($function) && function_exists('imagetypes') && (imagetypes() & $type) !== 0;
+	}
+
+	/**
+	 * @param TextStyle $style how some text is drawn
+	 * @return string the font file that text is drawn with
+	 */
+	private function font(TextStyle $style): string
+	{
+		return (string) ($style->bold ? $this->boldFontFile ?? $this->fontFile : $this->fontFile);
 	}
 
 	/**
@@ -444,7 +473,7 @@ final class GdCanvas implements Canvas
 			$angle = deg2rad($style->angle);
 			$px = $x + $along * cos($angle) - $across * sin($angle);
 			$py = $y + $along * sin($angle) + $across * cos($angle);
-			imagettftext($image, $size * 0.75, -$style->angle, (int) round($px), (int) round($py), $color, $this->fontFile, $text);
+			imagettftext($image, $size * 0.75, -$style->angle, (int) round($px), (int) round($py), $color, $this->font($style), $text);
 			return;
 		}
 		// The built-in fonts are single-byte and draw only level or straight up.

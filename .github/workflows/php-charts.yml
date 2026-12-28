@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   tests:
-    name: Charts (PHP ${{ matrix.php-versions }}${{ matrix.nogd && ', no GD' || '' }})
+    name: Charts (PHP ${{ matrix.php-versions }}${{ matrix.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -20,11 +20,19 @@ jobs:
       fail-fast: false
       matrix:
         php-versions: ['8.3', '8.4', '8.5', '8.6']
+        # Both rasterizers, so that each is tested. If an extension has no build for a
+        # PHP yet, setup-php goes on without it and that rasterizer's tests skip.
+        raster: ['gd, imagick']
         include:
-          # ext-gd is only "suggested". Without it the suite must still pass: SVG output
-          # needs no extension, and the raster tests skip.
+          # Both extensions are only "suggested". Without them the suite must still pass:
+          # SVG output needs no extension, and the raster tests skip.
           - php-versions: '8.3'
-            nogd: true
+            raster: ':gd, :imagick'
+            label: ', no raster extension'
+          # With ImageMagick alone, it is the rasterizer a chart chooses.
+          - php-versions: '8.3'
+            raster: ':gd, imagick'
+            label: ', ImageMagick only'
 
     defaults:
       run:
@@ -41,12 +49,17 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: ctype, dom, ${{ matrix.nogd && ':gd' || 'gd' }}, json, mbstring, pcre, simplexml, spl
+          extensions: ctype, dom, ${{ matrix.raster }}, json, mbstring, pcre, simplexml, spl
           # php-cs-fixer and PHPStan are the ones Composer installs, so the checks a push
           # must pass are made by the tools a developer ran; cs2pr only relays findings.
           tools: cs2pr:1.8.7
-          # One job measures coverage: the oldest supported PHP, with GD.
-          coverage: ${{ (matrix.php-versions == '8.3' && !matrix.nogd) && 'pcov' || 'none' }}
+          # One job measures coverage: the oldest supported PHP, with both rasterizers.
+          coverage: ${{ (matrix.php-versions == '8.3' && matrix.raster == 'gd, imagick') && 'pcov' || 'none' }}
+
+      # The rasterizers draw text with a font the system installed; make sure there is one,
+      # so their tests run instead of skipping.
+      - name: Install a font
+        run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core
 
       - name: Validate composer.json
         run: composer validate --strict
@@ -80,15 +93,15 @@ jobs:
       # phpunit.xml fails the run on any warning, notice or deprecation, so a PHP release
       # that starts complaining about something the library does fails here.
       - name: Run Unit Tests
-        if: ${{ !(matrix.php-versions == '8.3' && !matrix.nogd) }}
+        if: ${{ !(matrix.php-versions == '8.3' && matrix.raster == 'gd, imagick') }}
         run: composer unittest
 
       - name: Run Unit Tests with coverage
-        if: ${{ matrix.php-versions == '8.3' && !matrix.nogd }}
+        if: ${{ matrix.php-versions == '8.3' && matrix.raster == 'gd, imagick' }}
         run: vendor/bin/phpunit --testsuite unit --coverage-clover build/logs/clover.xml
 
       - name: Enforce coverage
-        if: ${{ matrix.php-versions == '8.3' && !matrix.nogd }}
+        if: ${{ matrix.php-versions == '8.3' && matrix.raster == 'gd, imagick' }}
         run: php tests/test_tools/coverage-gate.php build/logs/clover.xml
 
       - name: Draw the example gallery

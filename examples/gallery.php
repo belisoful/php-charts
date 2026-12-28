@@ -1,20 +1,22 @@
 <?php
 
 /**
- * Draws one chart of every type into a folder, as SVG and, where ext-gd is
- * loaded, as PNG, with an index.html to look at them side by side.
+ * Draws one chart of every type into a folder, as SVG and as PNG with every
+ * rasterizer this PHP has (GD, ImageMagick), with an index.html to look at
+ * them side by side.
  *
  *     php examples/gallery.php [output-folder]
  *
  * @author Brad Anderson <belisoful@icloud.com>
  * @link https://github.com/belisoful/php-charts
- * @license https://github.com/belisoful/php-charts/blob/main/LICENSE
+ * @license https://github.com/belisoful/php-charts/blob/master/LICENSE
  */
 
 use Belisoful\Charts\Annotation;
 use Belisoful\Charts\Chart;
 use Belisoful\Charts\ChartType;
 use Belisoful\Charts\ImageFormat;
+use Belisoful\Charts\Raster\Rasterizers;
 use Belisoful\Charts\ScaleType;
 use Belisoful\Charts\Series;
 use Belisoful\Charts\Stacking;
@@ -90,17 +92,19 @@ $charts['combo']->getY2Axis()->setTitle('Margin');
 $charts['time']->getXAxis()->setScale(ScaleType::Time);
 $charts['log']->getYAxis()->setScale(ScaleType::Log);
 
-$raster = ImageFormat::Png->isSupported();
+$rasterizers = array_values(array_filter(Rasterizers::available(), static fn ($rasterizer): bool => $rasterizer->supports(ImageFormat::Png)));
 $page = '';
 foreach ($charts as $name => $chart) {
 	file_put_contents("$out/$name.svg", $chart->toSvg(true));
-	if ($raster) {
-		file_put_contents("$out/$name.png", $chart->toImage(ImageFormat::Png));
-	}
 	$page .= "<figure><img src=\"$name.svg\" alt=\"$name\"><figcaption>$name</figcaption></figure>\n";
+	foreach ($rasterizers as $rasterizer) {
+		$file = $name . '.' . $rasterizer->name() . '.png';
+		file_put_contents("$out/$file", $chart->toImage(ImageFormat::Png, rasterizer: $rasterizer));
+		$page .= "<figure><img src=\"$file\" alt=\"$name\"><figcaption>$name, drawn by {$rasterizer->name()}</figcaption></figure>\n";
+	}
 	foreach ($chart->getWarnings() as $warning) {
 		echo "$name: $warning\n";
 	}
 }
 file_put_contents("$out/index.html", "<!DOCTYPE html>\n<meta charset=\"utf-8\">\n<title>php-charts gallery</title>\n<style>body{font-family:sans-serif;display:flex;flex-wrap:wrap;gap:16px}figure{margin:0}img{max-width:640px;border:1px solid #ddd}</style>\n$page");
-echo count($charts), ' charts written to ', $out, $raster ? '' : ' (SVG only: ext-gd is not loaded)', "\n";
+echo count($charts), ' charts written to ', $out, $rasterizers === [] ? ' (SVG only: neither ext-gd nor ext-imagick is loaded)' : ', and as PNG by ' . implode(' and ', array_map(static fn ($rasterizer): string => $rasterizer->name(), $rasterizers)), "\n";

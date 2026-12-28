@@ -1,7 +1,8 @@
 # php-charts
 
 Server-side charts for PHP with no runtime dependencies: eighteen chart types drawn as
-script-free SVG (optionally CSS-animated) or, through ext-gd, as PNG/JPEG/WebP/GIF.
+script-free SVG (optionally CSS-animated) or, through a rasterizer (ext-gd, ext-imagick, a
+converter program, or the application's own), as PNG/JPEG/WebP/GIF/AVIF.
 Namespace `Belisoful\Charts\` (PSR-4 → `src/`). PHP 8.3 is the floor; CI runs 8.3–8.6.
 [prado-charts](https://github.com/belisoful/prado-charts) wraps this library as a PRADO
 control and depends on its public API.
@@ -26,7 +27,18 @@ control and depends on its public API.
 - `Text\Text` cleans and escapes text; `Style\Color` parses colours.
 - `Scale\*` map values to positions and choose ticks. `Plot\*` lay a chart type out and
   draw it on a `Render\Canvas`; `Render\Renderer` draws what every chart shares (title,
-  legend) and hands the rest to the plot. `SvgCanvas` and `GdCanvas` are the two canvases.
+  legend) and hands the rest to the plot. `SvgCanvas`, `GdCanvas` and `ImagickCanvas` are
+  the canvases.
+- `Raster\Rasterizer` is what turns a chart into a raster image; `Chart::toImage()` hands
+  one a `Raster\RasterJob`. `GdRasterizer` and `ImagickRasterizer` draw on their canvas;
+  `CommandRasterizer` pipes the job's still SVG through a program. `Raster\Rasterizers` is
+  the order a chart chooses from (GD, then Imagick) and where an application registers its
+  own. `Raster\SystemFont` finds an installed font from a constant list of paths;
+  `Raster\FontFile` checks a font path the application names.
+- `examples/charts/*.php` each return a chart. `examples/Examples.php` draws them into
+  `docs/examples/` and writes the marked parts of `README.md`; run `php examples/build.php`
+  after changing an example or anything that changes drawing. `ExamplesTest` fails when
+  the pictures or the README are stale.
 
 ## Invariants: do not break these
 
@@ -56,10 +68,27 @@ anything active, touch a file, run away with memory or time, or fail in an undoc
 9. **Everything thrown implements `Exception\ChartException`**, and no message repeats
    input. `Chart::render()` turns a stray `\ArithmeticError` into a `RenderException` as a
    last line of defence; the fuzz tests assert its `getPrevious()` is null, so such a fault
-   still fails the suite. Fix the arithmetic; do not rely on the net.
+   still fails the suite. Fix the arithmetic; do not rely on the net. A canvas catches what
+   its extension throws (`ImagickException`) and rethrows a `RenderException`.
 10. **No warnings, notices or deprecations on any supported PHP.** `phpunit.xml` fails on
     all three. Watch float-to-int casts (PHP 8.5 warns when the float is out of range),
     division (PHP 8 throws on zero) and `round()` (results changed in PHP 8.4).
+
+11. **A rasterizer is a pen, not a reader.** GD and ImageMagick are given numbers, a parsed
+    `Color` and text to draw; never a document to parse, and never a file name that came
+    from a chart. The only path a rasterizer opens is the font file, which comes from the
+    PHP API or from `SystemFont`'s constants and goes through `FontFile::check()`.
+12. **Text reaches ImageMagick only through `ImagickCanvas::literal()`.** Some releases read
+    a leading `@` as "the contents of this file" and `%` as an expression.
+13. **`CommandRasterizer` never builds a command from input.** The program is an absolute
+    path, started without a shell, with a fixed argument list whose only variable parts
+    are the format's own name and two integers, an environment of its own and a deadline.
+    It is never in the default order: starting a program is the application's decision.
+14. **What a rasterizer returns is checked** in `Chart::toImage()`: the format's signature
+    (`ImageFormat::matches()`) and `maxOutputBytes`. This holds for an application's own
+    rasterizer too.
+15. **The same chart is the same SVG on every supported PHP.** Format numbers with
+    `sprintf`, not `round()`, whose results differ between 8.3 and 8.4.
 
 ## Accuracy corrections
 
@@ -81,7 +110,12 @@ composer unittest
   text field and extreme numbers in every value, and runs random and mutated
   specifications. `ChartAssertions::assertSafeSvg()` parses each result and checks every
   element, attribute and value pattern against an allowlist.
-- Raster tests carry `#[RequiresPhpExtension('gd')]`; the suite must pass without GD.
+- Raster tests carry `#[RequiresPhpExtension('gd')]` or `('imagick')`, or loop over the
+  rasterizers that are available; the suite must pass with neither extension. Run it with
+  both loaded before finishing a change to drawing: `RasterTest` draws every chart type and
+  a list of ImageMagick-specific payloads through each.
+- `tests/test_tools/fake-converter.php` stands in for a converter program in the tests of
+  `CommandRasterizer`: it can succeed, fail, stall, flood or return rubbish.
 - CI enforces a line-coverage floor (`tests/test_tools/coverage-gate.php`), PHPStan level 6
   and php-cs-fixer on `src`, `tests` and `examples`.
 

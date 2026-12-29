@@ -59,5 +59,10 @@
 	},
 	"scripts": {
 		"unittest": "vendor/bin/phpunit --testsuite unit"
+	},
+	"extra": {
+		"branch-alias": {
+			"dev-main": "0.1.x-dev"
+		}
 	}
 }
